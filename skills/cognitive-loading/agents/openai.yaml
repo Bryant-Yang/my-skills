@@ -1,0 +1,4 @@
+interface:
+  display_name: "认知加载"
+  short_description: "按卡点讲解、做实验、练预测，帮你独立理解并迁移到新问题"
+  default_prompt: "用 $cognitive-loading 带我弄懂眼前这个问题，按我的理解程度来，需要时让我自己试一步。"

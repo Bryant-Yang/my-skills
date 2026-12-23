@@ -30,6 +30,18 @@ FFmpeg/ffprobe；技术验证器使用 Python 3 标准库。只读视觉审阅�
 
 ---
 
+### `cognitive-loading`
+
+从一个具体问题开始，按理解障碍选择示范、预测、纠错和重推。可以用当前项目的代码练习独立判断，也能和用户一起检查图解。普通工作不插课，默认不保存学习档案。
+
+[技能入口](skills/cognitive-loading/SKILL.md) · [对称量化交互示例](skills/cognitive-loading/evals/prediction.html) · [验收场景](skills/cognitive-loading/evals/cases.md)
+
+用法：`用 $cognitive-loading 带我弄懂这个函数。先让我自己推一步，暂时别给答案。`
+
+无必装的外部 Skill。示例可用浏览器本地打开，保留同目录结构中的 `assets/prediction.js`。
+
+---
+
 ### `generate-wedding-slideshow`
 
 给一组照片和一段歌单描述，生成一套完整的婚礼展示项目。

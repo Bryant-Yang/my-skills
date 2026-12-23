@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+  <title>对称量化的步长</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; --accent: #214ebb; --ink: #172641; --muted: #53617a; --line: #d1d9e6; }
+    body {
+      margin: 0; color: var(--ink); background: #f4f6fa;
+      font: 16px/1.6 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    }
+    main { width: min(600px, 100%); margin: auto; padding: clamp(18px, 3vh, 36px) 18px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    #mode { flex: none; padding-inline: 12px; color: var(--accent); font-size: 15px; }
+    h1 { margin: 0; font-size: clamp(23px, 5vw, 32px); line-height: 1.3; }
+    p { margin: 8px 0 16px; color: var(--muted); font-size: 15px; }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    legend, .limit { font-size: 15px; font-weight: 600; padding: 0; margin: 0 0 8px; }
+    #settings {
+      display: grid; grid-template-columns: 1fr 1.35fr; gap: 20px;
+      background: white; padding: 20px; border: 1px solid var(--line); border-radius: 16px;
+    }
+    .options, .actions { display: flex; gap: 8px; }
+    .options label { position: relative; display: flex; flex: 1; }
+    .options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .options span, button {
+      flex: 1; font: inherit; font-weight: 600; color: inherit; background: white;
+      padding: 9px 4px; border: 1px solid var(--line); border-radius: 10px;
+      text-align: center; min-height: 46px; white-space: nowrap;
+    }
+    .options input:checked + span { background: #e8efff; border-color: var(--accent); color: var(--accent); }
+    .options input:focus-visible + span, button:focus-visible, input[type="range"]:focus-visible {
+      outline: 3px solid #c16700; outline-offset: 2px;
+    }
+    .limit, #axis { display: flex; justify-content: space-between; }
+    input[type="range"] { width: 100%; height: 46px; margin: 0; accent-color: var(--accent); cursor: pointer; display: block; }
+    #axis {
+      grid-column: 1 / -1; position: relative; background: linear-gradient(var(--line),var(--line)) center 5px / 100% 2px no-repeat;
+      color: var(--muted); font-size: 14px; padding-top: 13px;
+    }
+    #axis span { width: 33%; }
+    #axis span:nth-child(2) { text-align: center; }
+    #axis span:last-child { text-align: right; }
+    #axis::before { content: ''; position: absolute; inset: 0 0 auto; height: 12px; border-inline: 2px solid var(--muted);
+      background: linear-gradient(var(--muted),var(--muted)) center / 2px 100% no-repeat; }
+    form { margin-top: 24px; }
+    form legend { font-size: 18px; margin-bottom: 12px; }
+    .actions { margin-top: 16px; }
+    button { cursor: pointer; }
+    button[type="submit"] { flex: 1.35; color: white; background: var(--accent); border-color: var(--accent); }
+    button[type="reset"] { flex: .7; background: transparent; border-color: transparent; color: var(--muted); }
+    #calculation { white-space: pre-line; margin-top: 12px; border-radius: 12px; background: white; padding: 12px 16px; }
+    #calculation::first-line { color: var(--accent); font-weight: 650; font-size: 17px; }
+    #feedback { white-space: pre-line; padding: 12px 16px; border-left: 3px solid var(--accent); background: #e7eefb; margin-top: 14px; }
+    #feedback::first-line { font-weight: 650; }
+    @media (max-width: 475px) {
+      #settings { grid-template-columns: 1fr; gap: 8px; padding: 12px; }
+      #feedback, #calculation { padding: 10px 12px; font-size: 15px; }
+      #mode { padding-inline: 8px; }
+      .options, .actions { gap: 6px; }
+      .options span, button { font-size: 15px; }
+      form { margin-top: 18px; }
+    }
+  </style>
+  <script src="../assets/prediction.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const byId = id => document.getElementById(id);
+      const inputs = byId('settings');
+      const amplitude = byId('amplitude');
+      const form = byId('question');
+      const card = byId('calculation');
+      const mode = byId('mode');
+
+      function model() {
+        const bits = Number(inputs.querySelector(':checked').value);
+        const codes = 2 ** bits;
+        const levels = (codes - 2) / 2;
+        return { codes, levels, step: Number(amplitude.value) / levels };
+      }
+
+      function showCalculation() {
+        const { codes, levels, step } = model();
+        const rounded = Number(step.toFixed(5));
+        card.textContent = '步长 = ' + amplitude.value + ' ÷ ' + levels + (rounded === step ? ' = ' : ' ≈ ') + rounded + '。\n'
+          + '保留 0，去掉最小码，正负平分。\n'
+          + '正半轴格数 = (' + codes + ' − 2) ÷ 2 = ' + levels + '。';
+        card.hidden = false;
+      }
+
+      const prediction = window.attachPrediction({
+        inputs, form, output: byId('feedback'),
+        onReset() {
+          card.hidden = true;
+          card.replaceChildren();
+        },
+        evaluate(guess) {
+          showCalculation();
+          const { levels, codes } = model();
+          const rule = '正半轴从 0 到 A，每个正编码占一格。';
+          if (guess === null) return rule;
+          const choice = '你选了 A ÷ ' + guess + '。';
+          if (Number(guess) === levels) return choice + '预测正确。\n' + rule;
+          const why = Number(guess) === codes - 1
+            ? guess + ' 是包含负数和 0 的可用编码总数。A 只覆盖正半轴。'
+            : '0 不算正数。保留 0 后，为了正负对称，正数比总编码的一半少一个。';
+          return choice + '需要再算一遍。\n' + why;
+        }
+      });
+
+      function refresh() {
+        byId('maximum').textContent = amplitude.value;
+        byId('left').textContent = '−' + amplitude.value;
+        byId('right').textContent = '+' + amplitude.value;
+        const { codes } = model();
+        const choices = codes === 16 ? [8, 7, 15] : [255, 128, 127];
+        form.querySelectorAll('[name="guess"]').forEach((field, i) => {
+          field.value = choices[i];
+          field.nextElementSibling.textContent = 'A ÷ ' + choices[i];
+        });
+        if (form.hidden) showCalculation();
+      }
+      mode.addEventListener('click', () => {
+        form.hidden = !form.hidden;
+        mode.textContent = form.hidden ? '回到预测' : '看示范';
+        prediction.reset();
+        refresh();
+      });
+      // Repaint live examples after the prediction listener discards the previous result.
+      for (const type of ['input', 'change']) inputs.addEventListener(type, refresh);
+      refresh();
+    });
+  </script>
+</head>
+<body>
+  <main>
+    <header><h1>对称量化的步长</h1><button type="button" id="mode">看示范</button></header>
+    <p>把 −A 到 +A 等分，正负编码数量相同，保留 0，舍去最负的一个编码。相邻两点之间的距离就是步长。</p>
+    <section id="settings" aria-label="量化条件">
+      <fieldset>
+        <legend>位宽</legend>
+        <div class="options">
+          <label><input type="radio" name="bits" value="4" checked><span>4 bit</span></label>
+          <label><input type="radio" name="bits" value="8"><span>8 bit</span></label>
+        </div>
+      </fieldset>
+      <div>
+        <label class="limit" for="amplitude">最大绝对值 A <output id="maximum" for="amplitude"></output></label>
+        <input type="range" id="amplitude" min="1" max="14" value="7">
+      </div>
+      <div id="axis" aria-hidden="true"><span id="left"></span><span>0</span><span id="right"></span></div>
+    </section>
+    <form id="question" autocomplete="off">
+      <fieldset>
+        <legend>按当前位宽，步长应该怎么算？</legend>
+        <div class="options">
+          <label><input type="radio" name="guess" required><span></span></label>
+          <label><input type="radio" name="guess" required><span></span></label>
+          <label><input type="radio" name="guess" required><span></span></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button type="submit">提交预测</button>
+        <button type="button" data-reveal>直接看</button>
+        <button type="reset">重试</button>
+      </div>
+    </form>
+    <div role="status" aria-atomic="true">
+      <div id="feedback" hidden></div>
+      <div id="calculation" hidden></div>
+    </div>
+  </main>
+</body>
+</html>
