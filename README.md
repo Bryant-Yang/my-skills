@@ -179,6 +179,18 @@ Use $vcut，为 /path/to/video.mp4 做中文字幕并烧录成片
 
 ---
 
+### `quiet-browser`
+
+在 macOS 上后台操作网页，供 Codex 和 Antigravity 共用。公开页默认使用 agent-browser
+和独立无头内核。需要登录时，优先用宿主已获授权的 Chrome 后台标签。
+支持按站点和账号隔离的持久会话、Playwright 回归测试和可选的 Ego MCP。
+
+[安装与验证](skills/quiet-browser/README.md) · [技能入口](skills/quiet-browser/SKILL.md) · [登录与授权](skills/quiet-browser/references/login.md)
+
+示例：`用 $quiet-browser 在后台检查本地页面的搜索和筛选功能，验证结果后关闭测试页。`
+
+---
+
 ## 从本机 Skill 源同步
 
 仓库只同步白名单中的真实 Skill，不同步嵌套 Git 元数据、缓存或评测工作区：

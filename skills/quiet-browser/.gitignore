@@ -1,0 +1,14 @@
+# Only source, guides and tests belong here. Keep profiles, captures and logs out.
+*
+!/.gitignore
+!/SKILL.md
+!/README.md
+!/agents/
+!/agents/openai.yaml
+!/scripts/
+!/scripts/*.py
+!/scripts/isolated.json
+!/tests/
+!/tests/test_*.py
+!/references/
+!/references/*.md

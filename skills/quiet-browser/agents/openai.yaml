@@ -1,0 +1,6 @@
+interface:
+  display_name: "免打扰浏览器"
+  short_description: "后台复用 Chrome 登录，默认 agent-browser，无头 Playwright 验收，Ego 可选"
+  default_prompt: "用 $quiet-browser 在后台完成网页任务，核验页面结果，保护已有登录和前台焦点。"
+policy:
+  allow_implicit_invocation: true
