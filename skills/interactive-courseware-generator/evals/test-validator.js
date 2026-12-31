@@ -65,6 +65,9 @@ for (const [name, expectedCodes] of Object.entries(invalidCases)) {
   const { exitCode, report } = runFixture(name);
   assert(exitCode === 1, `${name}: expected exit 1, got ${exitCode}`);
   assert(report.ok === false, `${name}: expected ok=false`);
+  if (name === 'invalid-courseware') {
+    assert(report.warnings.some(({ code }) => code === 'keyboard'), 'mouse-only custom button needs keyboard review');
+  }
   assert(
     JSON.stringify(errorCodes(report)) === JSON.stringify([...expectedCodes].sort()),
     `${name}: unexpected errors ${JSON.stringify(errorCodes(report))}`,

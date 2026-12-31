@@ -378,22 +378,20 @@ if (fixedCanvasSize && !responsiveCanvasSignal.test(html)) {
   issue(warnings, 'fixed-canvas-size', 'Canvas has fixed width and height without a detected responsive resize strategy');
 }
 
-if (/requestAnimationFrame\s*\(/.test(html)) {
-  pass('animation-frame', 'requestAnimationFrame found');
-} else {
-  issue(warnings, 'animation-frame', 'No requestAnimationFrame call found; verify whether animation is required');
-}
-
 if (/\baria-(?:label|labelledby)\s*=/i.test(html) || /<label\b/i.test(html)) {
   pass('accessible-labels', 'Label or ARIA labeling found');
 } else {
   issue(warnings, 'accessible-labels', 'No label or aria-label/aria-labelledby found');
 }
 
+// Native controls handle keyboard input without author-supplied key listeners.
+const customControl = /\brole\s*=\s*["']?(?:button|slider|switch|checkbox|radio|tab|listbox|combobox)\b/i;
+const customClick = /<(?!(?:a|button|input|label|select|textarea|summary)\b)[a-z][^>]*\sonclick\s*=/i;
+const pointerInput = /(?:pointerdown|mousedown|touchstart|dragstart|setPointerCapture)/i;
 if (/(?:keydown|keyup|KeyboardEvent|event\.key)/.test(html)) {
   pass('keyboard', 'Keyboard interaction code found');
-} else {
-  issue(warnings, 'keyboard', 'No keyboard interaction code detected');
+} else if (customControl.test(html) || customClick.test(html) || pointerInput.test(html)) {
+  issue(warnings, 'keyboard', 'Custom or pointer interaction detected; verify a keyboard equivalent in the browser');
 }
 
 for (const [index, block] of scriptBlocks.entries()) {
@@ -425,7 +423,7 @@ const report = {
   passes,
   limits: [
     'Static validation does not execute the page.',
-    'Visual layout, runtime behavior, selector visibility, and domain correctness require separate checks.',
+    'Visual layout, runtime behavior, keyboard access, animation, selector visibility, and domain correctness require separate checks.',
   ],
 };
 
