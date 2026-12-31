@@ -73,6 +73,30 @@ def main():
                 }
             })
 
+            plan_path = scene / "plan.json"
+            plan = json.loads((here.parent / "assets" / "canvas-starter" / "plan.json").read_text())
+            plan_path.write_text(json.dumps(plan))
+            preview = ["node", str(here / "render-canvas.mjs"), "--studio", str(studio),
+                       "--plan", str(plan_path), "--out-dir", str(root / "samples"),
+                       "--chrome", args.chrome, dependency_key, dependency_value]
+            samples = json.loads(invoke(preview).stdout)
+            if not samples["review"]["passed"] or [s["time"] for s in samples["keyframes"]] != [0, 21/24, 2, 59/24]:
+                raise RuntimeError("Unexpected plan-driven preview samples")
+            extra = preview + ["--keyframes", "0.01,1.99,2.49", "--overwrite"]
+            samples = json.loads(invoke(extra).stdout)
+            if not samples["review"]["passed"] or [s["time"] for s in samples["keyframes"]] != [0, 21/24, 47/24, 2, 59/24]:
+                raise RuntimeError("Extra samples must use the frame displayed at each time")
+            invoke(preview + ["--keyframes", "2.5"], expected=1, evidence="Keyframe outside plan")
+            report["checks"].append("sub-frame seeks match plan and exclude the end timestamp")
+            plan["shots"][0]["cues"][1]["expect"]["width"] = 780
+            plan_path.write_text(json.dumps(plan))
+            preview[preview.index("--out-dir") + 1] = str(root / "failed-preview")
+            failed = json.loads(invoke(preview, expected=1).stdout)
+            mismatch = any(i["frame"] == 48 and i["code"] == "state-mismatch" for i in failed["review"]["issues"])
+            if failed["passed"] or not mismatch or not Path(failed["keyframes"][2]["file"]).is_file():
+                raise RuntimeError("Critic must reject cue mismatch and preserve preview evidence")
+            report["checks"].append("planned sampling, cue failure and retained PNGs")
+
             # 2) Full render, multi-worker parity, chapters, and transcript reconciliation
             audio = root / "tone.wav"
             with wave.open(str(audio), "wb") as wav:
@@ -90,6 +114,26 @@ def main():
                        "--audio", str(audio), "--out", str(out), "--fps", "12", "--workers", "2",
                        "--chapters", str(chapters), "--chrome", args.chrome,
                        dependency_key, dependency_value]
+            guarded = command + ["--plan", str(plan_path)]
+            invoke(guarded, expected=1, evidence="fps must match plan")
+            plan.update(fps=12, frames=10)
+            shot = plan["shots"][0]
+            shot["end"] = 10
+            shot["cues"] = shot["cues"][:1]
+            plan_path.write_text(json.dumps(plan))
+            checked = json.loads(invoke(guarded).stdout)
+            if checked["review"]["checkedFrames"] != 10:
+                raise RuntimeError("Not all frames reviewed")
+            baseline = digest(out)
+            # Frame 7 is not a preview sample. It must still block publication.
+            studio.write_text(template.replace("drawFrame(time);", """drawFrame(time);
+              if (Math.round(time * 12) === 7) window.__frameEvidence.objects.bar[0] = -10;"""))
+            rejected = invoke(guarded + ["--overwrite"], expected=1, evidence="Scene review failed")
+            if not json.loads(rejected.stdout)["review"]["issues"] or digest(out) != baseline:
+                raise RuntimeError("Failed review must preserve previously verified output")
+            studio.write_text(template)
+            out.unlink()
+            report["checks"].append("planned full export, unsampled overflow and atomic rejection")
             result = json.loads(invoke(command).stdout)
             report["checks"].append({"render_and_full_decode": result["verification"],
                                      "workers": result["workers"],
@@ -205,6 +249,21 @@ def main():
                 raise RuntimeError("Failed silent-audio verification published movie")
             invoke(silent_command + ["--allow-silent-audio"])
             report["checks"].append("silent audio rejected by default; explicit permission works")
+            overlay = root / "overlay.mov"
+            overlay_html = scene / "overlay.html"
+            overlay_html.write_text('<!doctype html><style>body {margin:0}</style><div style="width:32px;height:32px;background:red"></div>')
+            dom = ["node", str(here / "render-dom-prores.mjs"), "--html", str(overlay_html),
+                   "--out", str(overlay), "--duration", "0.5", "--fps", "8", "--width", "128", "--height", "72",
+                   "--chrome", args.chrome, dependency_key, dependency_value]
+            result = json.loads(invoke(dom).stdout)
+            if not result["alpha"] or result["frames"] != 4:
+                raise RuntimeError("Expected four ProRes 4444 frames with alpha")
+            original = digest(overlay)
+            overlay_html.write_text('<!doctype html><script>throw new Error("broken overlay")</script>')
+            invoke(dom + ["--overwrite"], expected=1, evidence="broken overlay")
+            if digest(overlay) != original or list(root.glob(".dom-render-*")):
+                raise RuntimeError("Failed DOM render modified the previous overlay or left temporary data")
+            report["checks"].append("ProRes alpha and preservation of existing output on page error")
             if list(root.glob(".code-video-*")) or list(kf_dir.glob(".code-video-*")):
                 raise RuntimeError("Owned temporary render directory left behind")
             report["checks"].append("owned render temporary directories cleaned")

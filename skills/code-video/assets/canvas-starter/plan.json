@@ -1,0 +1,13 @@
+{
+  "width": 1280, "height": 720, "fps": 24, "frames": 60,
+  "zones": { "plot": [120, 300, 850, 120] },
+  "shots": [{
+    "id": "wipe", "start": 0, "end": 60,
+    "goal": "标签随条形从左向右显露，未展开的区域不出现文字。",
+    "anchors": { "bar": "plot" },
+    "cues": [
+      { "frame": 0, "focus": "bar", "note": "短条内只露出前半句", "expect": { "width": 180 } },
+      { "frame": 48, "focus": "bar", "note": "条形停止生长，标签完整可读", "expect": { "width": 800 } }
+    ]
+  }]
+}

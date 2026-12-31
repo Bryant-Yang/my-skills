@@ -51,6 +51,10 @@ function drawFrame(time) {
   ctx.fillStyle = '#26354a';
   ctx.font = '32px sans-serif';
   fitText('renderAt(t) — deterministic frame', 140, 180, 960, time);
+  window.__frameEvidence = {
+    shot: 'wipe', objects: { bar: [140, 320, barW, 80] },
+    state: { width: Math.round(barW) },
+  };
 }
 
 window.renderAt = (time, type = 'image/png', quality = 1) => {

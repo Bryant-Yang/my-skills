@@ -7,17 +7,18 @@ import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createReview } from './scene-review.mjs';
 
 const help = `Usage:
   Video export:
     node render-canvas.mjs --studio <html> --audio <audio> --out <mp4>
       --chrome <executable> (--dependency-root <project-dir> | --puppeteer-module <entry-or-package-dir>)
       [--resource-root <directory>] [--selector <css>] [--workers <1..8>] [--chapters <ffmeta>]
-      [--duration <seconds>] [--fps 24] [--width <even-pixels> --height <even-pixels>]
+      [--duration <seconds>] [--fps 24] [--width <even-pixels> --height <even-pixels>] [--plan <json>]
       [--ready-timeout <milliseconds>] [--overwrite] [--allow-silent-audio]
 
   Keyframe inspection (no audio required):
-    node render-canvas.mjs --studio <html> --keyframes <t1,t2,...> --out-dir <directory>
+    node render-canvas.mjs --studio <html> (--keyframes <t1,t2,...> | --plan <json>) --out-dir <directory>
       --chrome <executable> (--dependency-root <project-dir> | --puppeteer-module <entry-or-package-dir>)
       [--resource-root <directory>] [--selector <css>]
       [--width <even-pixels> --height <even-pixels>] [--ready-timeout <milliseconds>] [--overwrite]
@@ -28,6 +29,7 @@ selector defaults to canvas#out, canvas#film, or the sole <canvas> element on th
 Width/height default to the intrinsic dimensions of the selected canvas.
 Audio duration is measured after decoding to PCM; explicit duration must match within one video frame.
 Pages may push layout overflow diagnostics into window.__layoutWarnings during renderAt(t).
+With --plan set window.__frameEvidence on each draw. Review failures keep preview PNGs but block MP4 output.
 Output is published only after verification. Existing outputs require --overwrite.`;
 
 function parse(argv) {
@@ -35,7 +37,7 @@ function parse(argv) {
   const values = new Set([
     'studio', 'audio', 'out', 'keyframes', 'out-dir', 'chrome',
     'dependency-root', 'puppeteer-module', 'resource-root', 'selector',
-    'workers', 'chapters', 'duration', 'fps', 'width', 'height', 'ready-timeout',
+    'workers', 'chapters', 'duration', 'fps', 'width', 'height', 'ready-timeout', 'plan',
   ]);
   const result = {};
   for (let i = 0; i < argv.length; i++) {
@@ -164,8 +166,8 @@ async function main() {
 
   const keyframeMode = args.keyframes !== undefined || args['out-dir'] !== undefined;
   if (keyframeMode) {
-    if (!args.keyframes || !args['out-dir'])
-      throw new Error('Keyframe mode requires both --keyframes and --out-dir');
+    if ((!args.keyframes && !args.plan) || !args['out-dir'])
+      throw new Error('Keyframe mode requires --out-dir and either --keyframes or --plan');
     for (const forbidden of ['audio', 'out', 'duration', 'fps', 'workers', 'chapters', 'allow-silent-audio']) {
       if (args[forbidden] !== undefined)
         throw new Error(`--${forbidden} cannot be combined with --keyframes`);
@@ -179,6 +181,17 @@ async function main() {
   let height = args.height ? number(args.height, 'height', undefined, 8192, true) : undefined;
   const selector = args.selector || null;
   const studio = await regularFile(args.studio, 'studio');
+  const planFile = args.plan ? await regularFile(args.plan, 'plan') : null;
+  const plan = planFile ? JSON.parse(await fs.readFile(planFile, 'utf8')) : null;
+  const review = planFile ? createReview(plan) : null;
+  if (review) {
+    if (plan.fps > 120 || plan.frames / plan.fps > 3600 || plan.width > 8192 || plan.height > 8192)
+      throw new Error('Plan exceeds supported fps, duration or canvas size');
+    if (width !== undefined && (width !== plan.width || height !== plan.height))
+      throw new Error('Requested width and height must match plan');
+    width = plan.width;
+    height = plan.height;
+  }
   const chrome = await regularFile(args.chrome, 'chrome');
   const resourceRoot = await fs.realpath(path.resolve(args['resource-root'] || path.dirname(studio)));
   if (!(await fs.stat(resourceRoot)).isDirectory() || !inside(resourceRoot, studio))
@@ -234,14 +247,16 @@ async function main() {
 
   async function renderPng(target, time, expectedW, expectedH) {
     checkErrors();
-    const payload = await deadline(target.evaluate(async t => {
+    const payload = await deadline(target.evaluate(async (t, reviewing) => {
       if (Array.isArray(window.__layoutWarnings)) window.__layoutWarnings.length = 0;
+      if (reviewing) window.__frameEvidence = null;
       const data = await window.renderAt(t, 'image/png', 1);
       const warnings = Array.isArray(window.__layoutWarnings) ? [...window.__layoutWarnings] : [];
-      return { data, warnings };
-    }, time), readyTimeout, `renderAt(${time})`);
+      return { data, warnings, evidence: reviewing ? window.__frameEvidence : null };
+    }, time, Boolean(review)), readyTimeout, `renderAt(${time})`);
     checkErrors();
     recordWarnings(payload.warnings);
+    review?.check(time, payload.evidence, payload.warnings);
     const buffer = pngBuffer(payload.data);
     if (buffer.readUInt32BE(16) !== expectedW || buffer.readUInt32BE(20) !== expectedH)
       throw new Error('renderAt PNG dimensions do not match canvas');
@@ -268,7 +283,17 @@ async function main() {
   }
 
   if (keyframeMode) {
-    const times = parseKeyframeTimes(args.keyframes);
+    let times = args.keyframes ? parseKeyframeTimes(args.keyframes) : [];
+    if (review) {
+      // Draw the same video frame whose cue will be checked, even for sub-frame seeks.
+      const extra = times.map(t => {
+        if (t >= plan.frames / plan.fps) throw new Error('Keyframe outside plan');
+        const frame = Math.min(plan.frames - 1, Math.floor(t * plan.fps + 1e-9));
+        return frame / plan.fps;
+      });
+      times = [...new Set([...review.times, ...extra])].sort((a, b) => a - b);
+      if (times.length > 64) throw new Error('More than 64 review times; split the plan into shorter sequences');
+    }
     const outDir = path.resolve(args['out-dir']);
     try {
       const stat = await fs.lstat(outDir);
@@ -277,6 +302,8 @@ async function main() {
     await fs.mkdir(outDir, { recursive: true });
     const outDirReal = await fs.realpath(outDir);
     const plannedNames = times.map((t, i) => `kf_${String(i + 1).padStart(3, '0')}_${String(t).replace('.', '_')}s.png`);
+    if (planFile && plannedNames.some(name => path.join(outDirReal, name) === planFile))
+      throw new Error('Keyframe output cannot replace plan');
     if (!args.overwrite) {
       for (const name of plannedNames) {
         try {
@@ -345,8 +372,10 @@ async function main() {
         }
         written.push({ time: times[i], file: target });
       }
+      const assessment = review?.result();
       console.log(JSON.stringify({
-        passed: true,
+        passed: assessment?.passed ?? true,
+        review: assessment,
         mode: 'keyframes',
         width,
         height,
@@ -354,6 +383,7 @@ async function main() {
         seek_checks: ['forward/reverse PNG equality', 'cold/warm PNG equality'],
         layout_warnings: layoutWarnings,
       }, null, 2));
+      if (assessment && !assessment.passed) process.exitCode = 1;
     } finally {
       if (browser) {
         try { await deadline(browser.close(), 5000, 'Owned browser cleanup'); }
@@ -366,7 +396,8 @@ async function main() {
   }
 
   // Full video export mode
-  const fps = number(args.fps, 'fps', 24, 120);
+  const fps = number(args.fps, 'fps', plan?.fps ?? 24, 120);
+  if (review && fps !== plan.fps) throw new Error('Requested fps must match plan');
   const requestedDuration = args.duration ? number(args.duration, 'duration', undefined, 3600) : undefined;
   const explicitWorkers = args.workers !== undefined ? number(args.workers, 'workers', 1, 8, true) : undefined;
   const audio = await regularFile(args.audio, 'audio');
@@ -376,6 +407,7 @@ async function main() {
     throw new Error('Output must be different from source audio and HTML');
   try {
     const existingOutput = await fs.realpath(out);
+    if (existingOutput === planFile) throw new Error('Output cannot replace plan');
     if (existingOutput === audio || existingOutput === studio || (chapters && existingOutput === chapters))
       throw new Error('Output must be different from source audio and HTML');
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -406,6 +438,8 @@ async function main() {
     if (requestedDuration !== undefined && Math.abs(requestedDuration - duration) > 1 / fps + 0.001)
       throw new Error('Explicit duration differs from decoded audio by more than one frame; edit audio first');
     const frameCount = Math.ceil(duration * fps - 1e-8);
+    if (review && frameCount !== plan.frames)
+      throw new Error(`Plan specifies ${plan.frames} frames but audio requires ${frameCount}`);
     const workerCount = explicitWorkers ?? Math.min(4, Math.max(1, Math.floor(frameCount / 48)));
 
     local = await serve(resourceRoot);
@@ -468,6 +502,11 @@ async function main() {
     }));
     checkErrors();
 
+    const assessment = review?.result();
+    if (assessment && (!assessment.passed || assessment.checkedFrames !== frameCount)) {
+      console.log(JSON.stringify({ passed: false, review: assessment, layout_warnings: layoutWarnings }, null, 2));
+      throw new Error('Scene review failed; MP4 was not published');
+    }
     const pending = path.join(temporary, 'pending.mp4');
     const ffmpegArgs = [
       '-nostdin', '-v', 'error', '-xerror',
@@ -506,6 +545,7 @@ async function main() {
       passed: true,
       out,
       workers: workerCount,
+      review: assessment,
       source_seek_samples: samples,
       seek_checks: ['forward/reverse PNG equality', 'cold/warm PNG equality'],
       layout_warnings: layoutWarnings,

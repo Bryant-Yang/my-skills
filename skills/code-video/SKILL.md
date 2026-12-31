@@ -1,8 +1,8 @@
 ---
 name: code-video
-description: 用代码制作或修复可复现的动画、音乐视频和中文讲解视频，统一视觉叙事、真实音频时间轴、Canvas/p5 逐帧渲染、可选 HyperFrames 桥接及编码成片验收。用户要求用程序做视频、解释机制、给已有画布配音导出、调整动画审美或修复首帧与声画同步时使用；不用于普通素材剪辑或文生视频模型选型。
+description: 用代码制作或修复可复现的动画、音乐视频和中文讲解视频，支持分镜规划、代码生成、画面复审和局部修正，结合真实音频时间轴、Canvas/p5 逐帧渲染、可选 HyperFrames 桥接及编码成片验收。用户要求用程序做视频、解释机制、给已有画布配音导出、调整动画审美或修复首帧与声画同步时使用；不用于普通素材剪辑或文生视频模型选型。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # 代码视频制作
@@ -13,8 +13,18 @@ metadata:
 
 - 创作、改视觉或改节奏：读 [视觉叙事](references/visual-storytelling.md)。
 - 编写、渲染或修复 Canvas/p5 工程：读 [Canvas 制作管线](references/canvas-pipeline.md)。
+- 选型动效库或导出透明层时读[动效工具与透明层导出](references/motion-libraries.md)。使用 [DOM 导出器](scripts/render-dom-prores.mjs) 前确认页面能按指定时间绘制，CSS 动画需单独控制。
 - 用户指定 HyperFrames，或已有画布确需接入它的时间轴与导出：读 [HyperFrames 桥接](references/hyperframes-bridge.md)。现有渲染器可完成目标时直接复用，不为使用桥接而迁移。
 - 交付或验收视频：读 [成片验收](references/acceptance.md)。只做审阅、脚本或技术局部修复时，完成该范围，不自动制作整片。
+- 兼容工具在已安装且适用时选用。无口播极简 1–4 文件纯程序视觉/多栈（Python2D/ModernGL/Three.js/Blender/C++17）走 `nano-code2video`；1080p60 Skia 导演级商业发布片走 `cinetic-studio`；一镜到底连续 3D 角色/产品运镜走 `astra-animation`；本技能专注真实配音/字幕对齐、中文机制讲解、Web UI 录屏、ProRes 透明层与 Planner → Coder → Critic 叙事审片。
+
+## 分镜、实现与复审
+
+完整创作和结构性改版使用 [Planner → Coder → Critic](references/scene-review.md)。三项职责可以分开委派，也可在同一会话分阶段完成。沿用现有工程和机位，无需额外模型账户。仅审阅时执行 Critic，局部修复只覆盖受影响镜头和相邻边界。
+
+- **Planner** 先把旁白或音乐落到帧，逐镜写明条件、动作、可见后果、关键对象与留给字幕的空间。给出能发现错误的具体检查点。
+- **Coder** 从同一组状态绘图、写读数并提供位置证据。显示测量值时要能追溯到实际输入与计算。先完成一个代表性镜头，确认画风与信息层级后再扩展。
+- **Critic** 按计划查看实际图像与音轨，检查布局、时序和因果，带帧号及对象名返回最小修改。Coder 修复后复查原问题、过渡和受影响镜头。新 Canvas 多镜项目优先用 `--plan` 把检查接入渲染器；其他管线复用等价证据。自动检查通过后仍要看成片。
 
 ## 制作流程
 

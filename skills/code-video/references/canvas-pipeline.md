@@ -19,7 +19,11 @@ window.renderAt = (t, type = 'image/jpeg', quality = 0.94) => {
 
 `canvas.width/height` 决定输出像素尺寸，CSS 决定预览布局。默认识别 `canvas#out`、`canvas#film` 或页面唯一的 `<canvas>`，多画布页面通过 `--selector` 显式指定。页面可以维护可选的 `window.__layoutWarnings = []`，在 `renderAt(t)` 内记录文字实测宽度超出容器的告警，由导出器在关键帧和成片阶段汇总输出。
 
+多镜头工程可配合 [分镜计划与复审](scene-review.md) 使用 `--plan`。此时每次绘制都要设置 `window.__frameEvidence`。以 [样板计划](../assets/canvas-starter/plan.json) 和 [对应画布](../assets/canvas-starter/studio.html) 为例，预览加 `--out-dir`，全片导出保留同一份计划。
+
 ## 确定性、就绪与防穿模原语
+
+正逆序渲染同帧不一致时，保留两张 PNG，先比对变化区域。若仅缩放的离屏图层有差异，检查主画布和中间画布的上下文选项、读回和重采样路径。可在首次获取 2D 上下文时试用 `{willReadFrequently:true}` 并重新验证，不能据此推断跨设备一致或跳过像素比对。
 
 - 状态来自 `t`、固定输入和固定 seed。避免墙钟、未播种随机数、跨帧累积或依赖播放历史。画面动作、模拟和粒子都能从目标时间重建。
 - `t = 0`（默认播放器封面帧）应直接建立主结构或可读初始态，避免把核心面板全部设为零透明度入场而产生空白封面。
